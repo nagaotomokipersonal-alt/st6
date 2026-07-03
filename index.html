@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SF6 Replay Coach</title>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0B0E14;--panel:#11151F;--gold:#F5B301;--red:#E4002B;--p1:#3DA9FC;--p2:#FF5470;--dim:#5a6478}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--ink);color:#fff;font-family:'DotGothic16',system-ui,sans-serif;padding-bottom:40px}
+header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #1d2330}
+header h1{font-family:'Silkscreen',monospace;font-size:16px;letter-spacing:1px}
+header h1 span{color:var(--red)}
+header small{margin-left:auto;opacity:.5;font-size:10px}
+main{max-width:720px;margin:0 auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--panel);border-radius:14px;padding:14px}
+.drop{border:2px dashed #2a3142;border-radius:14px;padding:40px 16px;text-align:center;display:block;cursor:pointer}
+.drop b{display:block;margin:8px 0 4px}
+.drop small{opacity:.6;font-size:11px;line-height:1.6}
+.hidden{display:none}
+#stage{position:relative;touch-action:none;user-select:-webkit-user-select}
+#stage video{width:100%;display:block;border-radius:8px}
+.box{position:absolute;border:2px solid;pointer-events:none}
+.box i{position:absolute;top:-1px;left:-1px;font-style:normal;font-size:8px;font-weight:bold;color:var(--ink);padding:0 3px}
+button{font-family:inherit;border:none;border-radius:8px;padding:10px 14px;font-weight:bold;font-size:14px;cursor:pointer;background:#232a3a;color:#fff}
+button:disabled{opacity:.5}
+button.gold{background:var(--gold);color:var(--ink)}
+button.red{background:var(--red);color:#fff}
+button.chip{padding:4px 9px;font-size:11px;background:transparent;border-radius:99px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wide{width:100%}
+input[type=range]{width:100%;accent-color:var(--gold)}
+.lbl{font-size:11px;opacity:.6}
+.badge{font-size:11px}
+.err{font-size:12px;background:#3a1118;color:#ff9aa8;padding:8px 10px;border-radius:8px;line-height:1.5}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+canvas.chart{width:100%;border-radius:8px;background:#0d1119}
+.ttl{font-family:'Silkscreen',monospace;font-size:12px;margin-bottom:6px}
+#events{max-height:140px;overflow-y:auto;font-size:12px;display:flex;flex-direction:column;gap:3px}
+#events div{display:flex;gap:8px}
+#events .t{opacity:.5;min-width:36px;font-variant-numeric:tabular-nums}
+.round{display:flex;gap:8px;flex-wrap:wrap;font-size:11px;background:#171c28;border-radius:6px;padding:6px 8px;margin-bottom:4px}
+#advice{white-space:pre-wrap;font-size:14px;line-height:1.7;border-left:3px solid var(--red)}
+.keyrow input{flex:1;background:#0d1119;border:1px solid #2a3142;color:#fff;border-radius:8px;padding:9px;font-size:13px;font-family:inherit}
+a.dl{color:var(--gold)}
+</style>
+</head>
+<body>
+<header><span style="color:var(--red);font-size:18px">⚔</span><h1>SF6 <span>REPLAY</span> COACH</h1><small>スマホ単体版</small></header>
+<main>
+
+<div id="pickCard">
+  <label class="drop" for="vfile">
+    <span style="font-size:26px;color:var(--gold)">▼</span>
+    <b>リプレイ動画を選ぶ</b>
+    <small>iPhoneの画面録画そのままでOK（SafariはHEVC対応）<br>入力履歴・フレームメーターONの録画で精度UP</small>
+  </label>
+  <input class="hidden" id="vfile" type="file" accept="video/*">
+  <div id="pickErr"></div>
+</div>
+
+<div class="card hidden" id="calibCard">
+  <div id="stage"><video id="video" muted playsinline preload="auto"></video><div id="boxLayer"></div></div>
+  <input type="range" id="scrub" min="0" max="0" step="0.1" value="0" style="margin-top:10px">
+  <div class="lbl" style="text-align:right" id="timeLbl">0:00 / 0:00</div>
+  <div class="row" style="margin-top:8px">
+    <button class="gold" id="redetect">◎ HUDを再検出</button>
+    <span class="badge" id="hudScore"></span>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <span class="lbl">✎ 枠を修正:</span>
+    <span id="chips"></span>
+  </div>
+</div>
+
+<div class="card hidden" id="scanCard">
+  <div class="grid2">
+    <label><span class="lbl">間隔 <span id="ivLbl">1.0</span>秒</span><input type="range" id="iv" min="0.3" max="3" step="0.1" value="1"></label>
+    <label><span class="lbl">しきい値 <span id="brLbl">0.50</span></span><input type="range" id="br" min="0.2" max="0.85" step="0.01" value="0.5"></label>
+  </div>
+  <button class="gold wide" id="scanBtn" style="margin-top:10px">▶ ゲージを解析</button>
+  <div id="codecLbl" class="lbl" style="margin-top:8px"></div>
+  <div id="scanErr" style="margin-top:8px"></div>
+</div>
+
+<div class="card hidden" id="resultCard">
+  <div class="ttl">体力</div>
+  <canvas class="chart" id="hpChart" height="170"></canvas>
+  <div class="ttl" style="color:var(--gold);margin-top:12px">ドライブ</div>
+  <canvas class="chart" id="drChart" height="110"></canvas>
+  <div class="ttl" style="margin-top:12px">ラウンド</div>
+  <div id="rounds"></div>
+  <div id="events" style="margin-top:8px"></div>
+  <div class="row" style="margin-top:12px">
+    <button class="red" id="coachBtn" style="flex:1">✦ Claudeにコーチングを頼む</button>
+    <button id="shareBtn">↥</button>
+  </div>
+  <div class="row keyrow hidden" id="keyRow" style="margin-top:10px">
+    <input type="password" id="apiKey" placeholder="Anthropic APIキー (sk-ant-…)">
+    <button class="gold" id="keySave">保存</button>
+  </div>
+  <div id="coachErr" style="margin-top:8px"></div>
+</div>
+
+<div class="card hidden" id="adviceCard"><div id="advice"></div></div>
+
+</main>
+<script>
+"use strict";
+// ============================================================
+// === ANALYSIS CORE START（Web版 analysis.js と同一・テスト済み）===
+// ============================================================
+const TEMPLATE = {
+  p1Hp:    { x: 0.055, y: 0.072, w: 0.40, h: 0.038 },
+  p2Hp:    { x: 0.545, y: 0.072, w: 0.40, h: 0.038 },
+  p1Drive: { x: 0.10,  y: 0.115, w: 0.35, h: 0.030 },
+  p2Drive: { x: 0.55,  y: 0.115, w: 0.35, h: 0.030 },
+  p1Sa:    { x: 0.03,  y: 0.90,  w: 0.24, h: 0.050 },
+  p2Sa:    { x: 0.73,  y: 0.90,  w: 0.24, h: 0.050 },
+};
+const KEYS = Object.keys(TEMPLATE);
+const bAt = (img, x, y) => {
+  const i = (y * img.width + x) * 4;
+  const d = img.data;
+  return Math.max(d[i], d[i + 1], d[i + 2]) / 255;
+};
+const clampRect = (r) => ({
+  x: Math.max(0, Math.min(1, r.x)),
+  y: Math.max(0, Math.min(1, r.y)),
+  w: Math.max(0.001, Math.min(1 - Math.max(0, r.x), r.w)),
+  h: Math.max(0.001, Math.min(1 - Math.max(0, r.y), r.h)),
+});
+function detectViewport(img) {
+  const { width: W, height: H } = img;
+  const rowMean = (y) => { let s = 0; for (let x = 0; x < W; x++) s += bAt(img, x, y); return s / W; };
+  const colMean = (x) => { let s = 0; for (let y = 0; y < H; y++) s += bAt(img, x, y); return s / H; };
+  let y0 = 0, y1 = H - 1, x0 = 0, x1 = W - 1;
+  while (y0 < H - 1 && rowMean(y0) < 0.06) y0++;
+  while (y1 > 0 && rowMean(y1) < 0.06) y1--;
+  while (x0 < W - 1 && colMean(x0) < 0.06) x0++;
+  while (x1 > 0 && colMean(x1) < 0.06) x1--;
+  if (y1 - y0 < H * 0.4 || x1 - x0 < W * 0.4) return { x: 0, y: 0, w: 1, h: 1, degenerate: true };
+  return { x: x0 / W, y: y0 / H, w: (x1 - x0 + 1) / W, h: (y1 - y0 + 1) / H, degenerate: false };
+}
+function placeBoxes(img, vp) {
+  const placed = {};
+  for (const k of KEYS) {
+    const t = TEMPLATE[k];
+    placed[k] = clampRect({ x: vp.x + t.x * vp.w, y: vp.y + t.y * vp.h, w: t.w * vp.w, h: t.h * vp.h });
+  }
+  const { width: W, height: H } = img;
+  const snap = (box) => {
+    const px0 = Math.floor(box.x * W), px1 = Math.min(W - 1, Math.floor((box.x + box.w) * W));
+    const yc = box.y + box.h / 2;
+    const search = box.h * 0.6;
+    const bandMean = (cy) => {
+      const y0 = Math.max(0, Math.floor((cy - box.h / 2) * H)), y1 = Math.min(H - 1, Math.floor((cy + box.h / 2) * H));
+      let s = 0, n = 0;
+      for (let py = y0; py <= y1; py++) for (let px = px0; px <= px1; px++) { s += bAt(img, px, py); n++; }
+      return n ? s / n : 0;
+    };
+    let best = yc, bestScore = -1;
+    for (let yy = Math.max(box.h / 2, yc - search); yy <= Math.min(1 - box.h / 2, yc + search); yy += 1 / H) {
+      const score = bandMean(yy) * (1 - 0.35 * Math.abs(yy - yc) / search);
+      if (score > bestScore) { bestScore = score; best = yy; }
+    }
+    return clampRect({ ...box, y: best - box.h / 2 });
+  };
+  for (const k of ["p1Hp", "p2Hp", "p1Drive", "p2Drive"]) placed[k] = snap(placed[k]);
+  return placed;
+}
+function fillRatio(img, rect, threshold = 0.5) {
+  const r = clampRect(rect);
+  const { width: W, height: H } = img;
+  const rx = Math.floor(r.x * W), ry = Math.floor(r.y * H);
+  const rw = Math.max(1, Math.min(W - rx, Math.floor(r.w * W)));
+  const rh = Math.max(1, Math.min(H - ry, Math.floor(r.h * H)));
+  let lit = 0;
+  for (let col = 0; col < rw; col++) {
+    let s = 0;
+    for (let row = 0; row < rh; row++) s += bAt(img, rx + col, ry + row);
+    if (s / rh > threshold) lit++;
+  }
+  return lit / rw;
+}
+function hudConfidence(row) { return Math.max(row.p1Hp ?? 0, row.p2Hp ?? 0); }
+function sanitizeTelemetry(series) {
+  const out = [];
+  let last = null;
+  for (const row of series) {
+    const invalid = row.degenerate || hudConfidence(row) < 0.03;
+    if (invalid && last) out.push({ ...last, t: row.t, interpolated: true });
+    else if (!invalid) { last = row; out.push({ ...row, interpolated: false }); }
+    else out.push({ ...row, interpolated: true });
+  }
+  return out;
+}
+function medianSmooth(series, keys = KEYS) {
+  if (series.length < 3) return series;
+  const med = (a, b, c) => [a, b, c].sort((x, y) => x - y)[1];
+  return series.map((row, i) => {
+    if (i === 0 || i === series.length - 1) return row;
+    const out = { ...row };
+    for (const k of keys) {
+      const a = series[i - 1][k], b = row[k], c = series[i + 1][k];
+      if (a != null && b != null && c != null) out[k] = med(a, b, c);
+    }
+    return out;
+  });
+}
+function detectEvents(series) {
+  const ev = [];
+  for (let i = 1; i < series.length; i++) {
+    const cur = series[i], prev = series[i - 1];
+    if (cur.interpolated) continue;
+    const d1 = (cur.p1Hp ?? 0) - (prev.p1Hp ?? 0);
+    const d2 = (cur.p2Hp ?? 0) - (prev.p2Hp ?? 0);
+    if (d1 > 0.35 || d2 > 0.35) { ev.push({ t: cur.t, type: "round", label: "ラウンド切替/開始" }); continue; }
+    if (-d1 > 0.12) ev.push({ t: cur.t, type: "dmg", who: "p1", amount: -d1, label: `P1 被弾 −${Math.round(-d1 * 100)}%` });
+    if (-d2 > 0.12) ev.push({ t: cur.t, type: "dmg", who: "p2", amount: -d2, label: `P2 被弾 −${Math.round(-d2 * 100)}%` });
+    for (const [p, key] of [["p1", "p1Drive"], ["p2", "p2Drive"]]) {
+      if (prev[key] != null && cur[key] != null && prev[key] > 0.15 && cur[key] < 0.06)
+        ev.push({ t: cur.t, type: "burnout", who: p, label: `${p.toUpperCase()} バーンアウト` });
+    }
+    for (const [p, key] of [["p1", "p1Sa"], ["p2", "p2Sa"]]) {
+      if (prev[key] != null && cur[key] != null && prev[key] < 0.92 && cur[key] >= 0.92)
+        ev.push({ t: cur.t, type: "sa3", who: p, label: `${p.toUpperCase()} SA3 ストック` });
+    }
+  }
+  return ev;
+}
+function splitRounds(series, events) {
+  const bounds = [series[0]?.t ?? 0, ...events.filter((e) => e.type === "round").map((e) => e.t), (series[series.length - 1]?.t ?? 0) + 0.01];
+  const rounds = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const seg = series.filter((r) => r.t >= bounds[i] && r.t < bounds[i + 1]);
+    if (seg.length < 3) continue;
+    const evs = events.filter((e) => e.t >= bounds[i] && e.t < bounds[i + 1] && e.type !== "round");
+    const first = seg.find((r) => !r.interpolated) || seg[0];
+    const lastV = [...seg].reverse().find((r) => !r.interpolated) || seg[seg.length - 1];
+    rounds.push({
+      index: rounds.length + 1,
+      start: seg[0].t, end: seg[seg.length - 1].t,
+      p1Dealt: Math.max(0, (first.p2Hp ?? 0) - (lastV.p2Hp ?? 0)),
+      p2Dealt: Math.max(0, (first.p1Hp ?? 0) - (lastV.p1Hp ?? 0)),
+      winner: (lastV.p1Hp ?? 0) > (lastV.p2Hp ?? 0) ? "P1" : "P2",
+      burnouts: { p1: evs.filter((e) => e.type === "burnout" && e.who === "p1").length, p2: evs.filter((e) => e.type === "burnout" && e.who === "p2").length },
+      bigHits: evs.filter((e) => e.type === "dmg" && e.amount >= 0.2).length,
+    });
+  }
+  return rounds;
+}
+// === ANALYSIS CORE END ===
+
+// ---------------- アプリ ----------------
+const $ = (id) => document.getElementById(id);
+const COLORS = { p1Hp: "#3DA9FC", p2Hp: "#FF5470", p1Drive: "#3DA9FC", p2Drive: "#FF5470", p1Sa: "#3DA9FC", p2Sa: "#FF5470" };
+const LABELS = { p1Hp: "P1体力", p2Hp: "P2体力", p1Drive: "P1Dr", p2Drive: "P2Dr", p1Sa: "P1SA", p2Sa: "P2SA" };
+const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+const video = $("video");
+let boxes = {}, telemetry = [], events = [], rounds = [], editKey = null, currentFile = null;
+
+// seek（同時刻なら即解決 / タイムアウト保険）
+const seekTo = (t) => new Promise((res) => {
+  const target = Math.max(0, Math.min(t, (video.duration || 0) - 0.05));
+  if (Math.abs(video.currentTime - target) < 0.02 && video.readyState >= 2) return res();
+  let done = false;
+  const fin = () => { if (done) return; done = true; video.removeEventListener("seeked", fin); clearTimeout(tm); res(); };
+  const tm = setTimeout(fin, 5000);
+  video.addEventListener("seeked", fin);
+  video.currentTime = target;
+});
+
+function grabImageData(targetW) {
+  const W = targetW, H = Math.round((video.videoHeight / video.videoWidth) * W);
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(video, 0, 0, W, H);
+  return ctx.getImageData(0, 0, W, H);
+}
+
+// ---- 読み込み ----
+$("vfile").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  currentFile = f;
+  $("pickErr").innerHTML = "";
+  video.src = URL.createObjectURL(f);
+  detectCodec(f).then((c) => {
+    if (!c) return;
+    const ok = /H\.264/.test(c.name);
+    $("codecLbl").innerHTML = `検出コーデック: <b style="color:${ok ? "#7CE38B" : c.name.includes("HEVC") ? "#ffd27c" : "#ff9aa8"}">${c.name}（${c.fourcc}）</b>` +
+      (c.name.includes("HEVC") ? " · Safariなら再生可 / 他ブラウザは非対応" : "");
+  });
+});
+video.addEventListener("error", () => {
+  $("pickErr").innerHTML = `<div class="err" style="margin-top:8px">この動画を再生できません。HEVC録画は<b>Safari</b>で開いてください（このページをSafariで開き直せばOK）。</div>`;
+});
+video.addEventListener("loadedmetadata", async () => {
+  $("pickCard").classList.add("hidden");
+  $("calibCard").classList.remove("hidden");
+  $("scanCard").classList.remove("hidden");
+  $("scrub").max = video.duration;
+  await autoCalibrate();
+});
+
+async function autoCalibrate() {
+  const cands = [2.5, 5, 8, 12].filter((t) => t < video.duration - 1);
+  let bestT = cands[0] ?? Math.min(1, video.duration / 2), bestScore = -1;
+  for (const t of cands.length ? cands : [bestT]) {
+    await seekTo(t);
+    const img = grabImageData(360);
+    const vp = detectViewport(img);
+    if (vp.degenerate) continue;
+    const bx = placeBoxes(img, vp);
+    const s = Math.min(fillRatio(img, bx.p1Hp, br()), fillRatio(img, bx.p2Hp, br()));
+    if (s > bestScore) { bestScore = s; bestT = t; }
+  }
+  $("scrub").value = bestT;
+  await seekTo(bestT);
+  updateTime();
+  detectHUD();
+}
+
+function br() { return parseFloat($("br").value); }
+function iv() { return parseFloat($("iv").value); }
+
+function detectHUD() {
+  const img = grabImageData(360);
+  const vp = detectViewport(img);
+  boxes = placeBoxes(img, vp);
+  const score = Math.min(fillRatio(img, boxes.p1Hp, br()), fillRatio(img, boxes.p2Hp, br()));
+  const c = score > 0.7 ? "#7CE38B" : score > 0.3 ? "var(--gold)" : "#ff9aa8";
+  $("hudScore").innerHTML = `信頼度 <b style="color:${c}">${Math.round(score * 100)}%</b>` + (score <= 0.3 ? " · 体力満タンの場面で再検出推奨" : "");
+  renderBoxes();
+}
+$("redetect").addEventListener("click", detectHUD);
+
+function renderBoxes() {
+  const layer = $("boxLayer");
+  layer.innerHTML = "";
+  for (const k of KEYS) {
+    const r = boxes[k];
+    if (!r) continue;
+    const d = document.createElement("div");
+    d.className = "box";
+    d.style.cssText = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;border-color:${COLORS[k]};opacity:${editKey && editKey !== k ? 0.3 : 1}`;
+    d.innerHTML = `<i style="background:${COLORS[k]}">${LABELS[k]}</i>`;
+    layer.appendChild(d);
+  }
+}
+
+// スクラブ
+$("scrub").addEventListener("input", async (e) => { await seekTo(parseFloat(e.target.value)); updateTime(); });
+function updateTime() { $("timeLbl").textContent = `${fmtT(video.currentTime)} / ${fmtT(video.duration || 0)}`; }
+
+// 枠修正チップ
+const chipsEl = $("chips");
+for (const k of KEYS) {
+  const b = document.createElement("button");
+  b.className = "chip";
+  b.textContent = LABELS[k];
+  b.style.cssText = `border:1px solid ${COLORS[k]};color:${COLORS[k]}`;
+  b.addEventListener("click", () => {
+    editKey = editKey === k ? null : k;
+    for (const c of chipsEl.children) { c.style.background = "transparent"; c.style.color = COLORS[c.dataset.k]; }
+    if (editKey) { b.style.background = COLORS[k]; b.style.color = "#0B0E14"; }
+    renderBoxes();
+  });
+  b.dataset.k = k;
+  chipsEl.appendChild(b);
+}
+// ドラッグで枠を描く（Pointer Events）
+const stage = $("stage");
+let dragStart = null;
+const rel = (ev) => {
+  const r = stage.getBoundingClientRect();
+  return { x: Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) };
+};
+stage.addEventListener("pointerdown", (ev) => { if (!editKey) return; dragStart = rel(ev); stage.setPointerCapture(ev.pointerId); });
+stage.addEventListener("pointermove", (ev) => {
+  if (!dragStart || !editKey) return;
+  const p = rel(ev);
+  boxes[editKey] = clampRect({ x: Math.min(dragStart.x, p.x), y: Math.min(dragStart.y, p.y), w: Math.abs(p.x - dragStart.x), h: Math.abs(p.y - dragStart.y) });
+  renderBoxes();
+});
+stage.addEventListener("pointerup", () => { if (dragStart) { dragStart = null; editKey = null; renderBoxes(); for (const c of chipsEl.children) { c.style.background = "transparent"; c.style.color = COLORS[c.dataset.k]; } } });
+
+$("iv").addEventListener("input", () => $("ivLbl").textContent = iv().toFixed(1));
+$("br").addEventListener("input", () => $("brLbl").textContent = br().toFixed(2));
+
+// ---- スキャン ----
+$("scanBtn").addEventListener("click", async () => {
+  if (!boxes.p1Hp || !boxes.p2Hp) { $("scanErr").innerHTML = `<div class="err">体力バーが未検出です。「再検出」か枠修正を。</div>`; return; }
+  $("scanErr").innerHTML = "";
+  const btn = $("scanBtn");
+  btn.disabled = true;
+  const raw = [];
+  for (let t = 0; t <= video.duration; t += iv()) {
+    await seekTo(t);
+    const img = grabImageData(480);
+    const row = { t: +t.toFixed(2), degenerate: detectViewport(img).degenerate };
+    for (const k of KEYS) row[k] = fillRatio(img, boxes[k], br());
+    raw.push(row);
+    btn.textContent = `解析中 ${Math.round((t / video.duration) * 100)}%`;
+  }
+  telemetry = sanitizeTelemetry(medianSmooth(raw));
+  events = detectEvents(telemetry);
+  rounds = splitRounds(telemetry, events);
+  btn.disabled = false;
+  btn.textContent = "▶ ゲージを解析";
+  renderResults();
+});
+
+// ---- 結果描画（canvasチャート）----
+function drawChart(cv, keys) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = parseInt(cv.getAttribute("height"));
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = "#1d2330";
+  for (let i = 0; i <= 4; i++) { const y = (h - 16) * i / 4 + 4; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  if (!telemetry.length) return;
+  const t0 = telemetry[0].t, t1 = telemetry[telemetry.length - 1].t || 1;
+  const X = (t) => (t - t0) / (t1 - t0) * (w - 8) + 4;
+  const Y = (v) => (1 - v) * (h - 20) + 4;
+  // ラウンド境界
+  ctx.strokeStyle = "#3a4254";
+  ctx.setLineDash([3, 3]);
+  for (const e of events.filter((e) => e.type === "round")) { ctx.beginPath(); ctx.moveTo(X(e.t), 4); ctx.lineTo(X(e.t), h - 16); ctx.stroke(); }
+  ctx.setLineDash([]);
+  for (const k of keys) {
+    ctx.strokeStyle = COLORS[k];
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    telemetry.forEach((r, i) => { const x = X(r.t), y = Y(r[k] ?? 0); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#5a6478";
+  ctx.font = "9px sans-serif";
+  ctx.fillText(fmtT(t0), 4, h - 4);
+  ctx.fillText(fmtT(t1), w - 30, h - 4);
+}
+
+function renderResults() {
+  $("resultCard").classList.remove("hidden");
+  drawChart($("hpChart"), ["p1Hp", "p2Hp"]);
+  drawChart($("drChart"), ["p1Drive", "p2Drive"]);
+  $("rounds").innerHTML = rounds.map((r) =>
+    `<div class="round"><b style="color:var(--gold)">R${r.index}</b><span style="opacity:.5">${fmtT(r.start)}〜${fmtT(r.end)}</span>` +
+    `<span>勝者 <b style="color:${r.winner === "P1" ? "var(--p1)" : "var(--p2)"}">${r.winner}</b></span>` +
+    `<span style="opacity:.7">与 P1:${Math.round(r.p1Dealt * 100)}% P2:${Math.round(r.p2Dealt * 100)}%</span>` +
+    (r.burnouts.p1 + r.burnouts.p2 ? `<span style="color:var(--gold)">BO P1:${r.burnouts.p1} P2:${r.burnouts.p2}</span>` : "") + `</div>`).join("");
+  $("events").innerHTML = events.map((e) => {
+    const c = e.type === "round" ? "#7a8694" : e.type === "burnout" ? "var(--gold)" : e.type === "sa3" ? "var(--red)" : e.who === "p1" ? "var(--p1)" : "var(--p2)";
+    return `<div><span class="t">${fmtT(e.t)}</span><span style="color:${c}">${e.label}</span></div>`;
+  }).join("");
+  $("resultCard").scrollIntoView({ behavior: "smooth" });
+}
+
+// ---- コーチング（ブラウザ直APIコール）----
+$("apiKey").value = localStorage.getItem("anthropicKey") || "";
+$("keySave").addEventListener("click", () => { localStorage.setItem("anthropicKey", $("apiKey").value.trim()); $("keyRow").classList.add("hidden"); });
+
+async function jpegB64(t) {
+  await seekTo(t);
+  const scale = Math.min(1, 448 / video.videoWidth);
+  const w = Math.round(video.videoWidth * scale), h = Math.round(video.videoHeight * scale);
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  cv.getContext("2d").drawImage(video, 0, 0, w, h);
+  return cv.toDataURL("image/jpeg", 0.6).split(",")[1];
+}
+
+$("coachBtn").addEventListener("click", async () => {
+  const key = localStorage.getItem("anthropicKey") || "";
+  if (!key) { $("keyRow").classList.remove("hidden"); $("coachErr").innerHTML = `<div class="err">APIキーを入力して保存してください（この端末のブラウザ内にのみ保存されます）。</div>`; return; }
+  const btn = $("coachBtn");
+  btn.disabled = true; btn.textContent = "コーチが解析中…"; $("coachErr").innerHTML = "";
+  try {
+    const big = events.filter((e) => e.type === "dmg").sort((a, b) => b.amount - a.amount).slice(0, 3);
+    const content = [];
+    const cnt = (ty, who) => events.filter((e) => e.type === ty && e.who === who).length;
+    const roundsTxt = rounds.map((r) => `R${r.index}:勝者${r.winner} P1与${Math.round(r.p1Dealt * 100)}% P2与${Math.round(r.p2Dealt * 100)}% BO${r.burnouts.p1}/${r.burnouts.p2}`).join(" / ");
+    content.push({ type: "text", text:
+`あなたはストリートファイター6の対戦コーチです。リプレイのテレメトリ要約と大被弾の「直前」「瞬間」ペア画像を渡します。
+画像のオーバーレイ（入力履歴/フレームメーター）が見える場合は読み取り、直前の行動選択の問題まで踏み込んでください。
+
+【要約】動画長${Math.round(video.duration)}秒 / ${roundsTxt || "ラウンド情報なし"} / バーンアウト P1:${cnt("burnout","p1")} P2:${cnt("burnout","p2")}
+
+出力（日本語・簡潔）:
+1. 試合の流れとラウンドごとの敗因/勝因（2〜4行）
+2. 直すべき点トップ3（場面 → 直前の選択の問題 → 練習法）
+3. 良かった点1つ
+技名が断定できない場合は推測と明記。` });
+    for (const e of big) {
+      const pre = Math.max(0, e.t - iv());
+      content.push({ type: "text", text: `--- ${fmtT(pre)}（被弾直前）---` });
+      content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: await jpegB64(pre) } });
+      content.push({ type: "text", text: `--- ${fmtT(e.t)}（${e.who.toUpperCase()} 被弾の瞬間）---` });
+      content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: await jpegB64(e.t) } });
+    }
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": key,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 1200, messages: [{ role: "user", content }] }),
+    });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+    $("advice").textContent = text || "アドバイスを取得できませんでした。";
+    $("adviceCard").classList.remove("hidden");
+    $("adviceCard").scrollIntoView({ behavior: "smooth" });
+  } catch (err) {
+    $("coachErr").innerHTML = `<div class="err">コーチング失敗（${err.message}）。キーの有効性と残高を確認してください。401ならキー再入力を。</div>`;
+    $("keyRow").classList.remove("hidden");
+  } finally {
+    btn.disabled = false; btn.textContent = "✦ Claudeにコーチングを頼む";
+  }
+});
+
+// ---- レポート共有 ----
+$("shareBtn").addEventListener("click", async () => {
+  const md = [
+    "# SF6 リプレイ解析レポート", "",
+    `- 動画長: ${fmtT(video.duration || 0)}`, `- 解析間隔: ${iv()}s`, "", "## ラウンド",
+    ...rounds.map((r) => `- R${r.index}（${fmtT(r.start)}〜${fmtT(r.end)}）勝者 **${r.winner}** ｜ P1与ダメ ${Math.round(r.p1Dealt * 100)}% / P2与ダメ ${Math.round(r.p2Dealt * 100)}%`),
+    "", "## イベント",
+    ...events.map((e) => `- ${fmtT(e.t)} ${e.label}`),
+    ...($("advice").textContent ? ["", "## コーチング", "", $("advice").textContent] : []),
+  ].join("\n");
+  if (navigator.share) { try { await navigator.share({ title: "SF6解析レポート", text: md }); return; } catch {} }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+  a.download = "sf6-replay-report.md";
+  a.click();
+});
+
+// ---- mp4コーデック判定（診断表示用）----
+const VIDEO_CODECS = { avc1: "H.264", avc3: "H.264", hvc1: "HEVC/H.265", hev1: "HEVC/H.265", av01: "AV1", vp09: "VP9", vp08: "VP8", mp4v: "MPEG-4" };
+const AUDIO_CODECS = new Set(["mp4a", "ec-3", "ac-3", "Opus", "sowt", "alac", "fLaC", ".mp3"]);
+const CONTAINERS = new Set(["moov", "trak", "mdia", "minf", "stbl"]);
+const fcc = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+function walkBoxes(dv, start, end, found) {
+  let o = start;
+  while (o + 8 <= end) {
+    let size = dv.getUint32(o); const type = fcc(dv, o + 4); let hs = 8;
+    if (size === 1) { size = Number(dv.getBigUint64(o + 8)); hs = 16; } else if (size === 0) size = end - o;
+    if (size < 8) break;
+    if (type === "stsd") { const p = o + hs + 8; if (p + 8 <= o + size) found.push(fcc(dv, p + 4)); }
+    else if (CONTAINERS.has(type)) walkBoxes(dv, o + hs, o + size, found);
+    o += size;
+  }
+}
+async function detectCodec(f) {
+  try {
+    let off = 0, moov = null, g = 0;
+    while (off + 16 <= f.size && g++ < 4000) {
+      const h = new DataView(await f.slice(off, off + 16).arrayBuffer());
+      let size = h.getUint32(0); const type = fcc(h, 4);
+      if (size === 1) size = Number(h.getBigUint64(8)); else if (size === 0) size = f.size - off;
+      if (size < 8) break;
+      if (type === "moov") { moov = { off, size }; break; }
+      off += size;
+    }
+    if (!moov) return null;
+    const mv = new DataView(await f.slice(moov.off, moov.off + moov.size).arrayBuffer());
+    const found = [];
+    walkBoxes(mv, 8, mv.byteLength, found);
+    for (const t of found) if (VIDEO_CODECS[t]) return { fourcc: t, name: VIDEO_CODECS[t], video: true };
+    const v = found.find((t) => !AUDIO_CODECS.has(t));
+    return v ? { fourcc: v, name: v, video: false } : null;
+  } catch { return null; }
+}
+</script>
+</body>
+</html>
